@@ -7,12 +7,14 @@ from edition.releases import load_edition
 from keypad.windows import call_state, start_window
 
 
-def open_call(db, call_id: str, edition_id: str, tick: int) -> dict:
+def open_call(db, call_id: str, edition_id: str, tick: int, mode: str = 'ordinary') -> dict:
     if not isinstance(edition_id, str) or not edition_id.strip():
         raise ValueError('edition_id must be a nonempty string')
+    if mode not in ('ordinary', 'gateway'):
+        raise ValueError("mode must be 'ordinary' or 'gateway'")
     validate_tick(tick)
     edition = load_edition(db, edition_id)
-    call = create_live_call(db, call_id, edition.edition_id, tick)
+    call = create_live_call(db, call_id, edition.edition_id, tick, mode)
     receipt = play_menu(db, call.call_id, call.edition_id, edition.root, tick)
     call = set_announced_menu(db, call, receipt.receipt_id)
     window = start_window(db, call, receipt)

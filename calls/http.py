@@ -8,6 +8,8 @@ from urllib.parse import parse_qs, unquote, urlsplit
 from airing.history import get_airing_history
 from airing.receipts import RequestConflict
 from calls.closing import close_call
+from calls.gateway_batches import get_gateway_batch
+from calls.gateway_client import gateway_base_url
 from calls.menu import load_call
 from calls.opening import open_call
 from calls.storage import initialize_database, open_database, read_transaction, write_transaction
@@ -98,7 +100,11 @@ class GuideHandler(BaseHTTPRequestHandler):
                 if write:
                     status, result = self._post(db, parts, payload)
                 else:
-                    status, result = 200, self._get(db, parts, query)
+                    dispatched = self._get(db, parts, query)
+                    if isinstance(dispatched, tuple):
+                        status, result = dispatched
+                    else:
+                        status, result = 200, dispatched
         except HTTPProblem as error:
             status, result = error.status, {'error': error.code, 'detail': str(error)}
         except DraftRejected as error:
@@ -116,6 +122,8 @@ class GuideHandler(BaseHTTPRequestHandler):
         match parts:
             case ('calls', call_id, 'history'):
                 return get_airing_history(db, call_id, **_history_selector(query))
+            case ('calls', call_id, 'batches', request_id):
+                return get_gateway_batch(db, gateway_base_url(self.server), call_id, request_id)
         if query:
             raise ValueError('query parameters are supported on call history')
         match parts:
@@ -154,14 +162,23 @@ class GuideHandler(BaseHTTPRequestHandler):
                 edition = publish_edition(db, draft_id, **payload)
                 return 201, _edition_payload(db, edition)
             case ('calls',):
-                _expect(payload, 'call_id', 'edition_id', 'tick')
-                return 201, open_call(db, **payload)
+                if 'mode' in payload:
+                    _expect(payload, 'call_id', 'edition_id', 'tick', 'mode')
+                else:
+                    _expect(payload, 'call_id', 'edition_id', 'tick')
+                mode = payload.get('mode', 'ordinary')
+                if mode not in ('ordinary', 'gateway'):
+                    raise ValueError("mode must be 'ordinary' or 'gateway'")
+                return 201, open_call(db, payload['call_id'], payload['edition_id'],
+                                      payload['tick'], mode)
             case ('calls', call_id, 'keys'):
                 _expect(payload, 'request_id', 'tick', 'digits')
-                return 200, submit_keys(db, call_id, **payload)
+                return submit_keys(db, call_id, payload['request_id'], payload['tick'],
+                                   payload['digits'], gateway_base_url(self.server))
             case ('calls', call_id, 'close'):
                 _expect(payload, 'request_id')
-                return 200, close_call(db, call_id, **payload)
+                return close_call(db, call_id, payload['request_id'],
+                                  gateway_base_url(self.server))
         raise HTTPProblem(404, 'not_found', 'unknown guide endpoint')
 
     def _send_json(self, status, result):
@@ -173,10 +190,11 @@ class GuideHandler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
 
-def make_server(database, port=0, handler_class=GuideHandler):
+def make_server(database, port=0, handler_class=GuideHandler, gateway_url=None):
     initialize_database(database)
     server = ThreadingHTTPServer(('127.0.0.1', port), handler_class)
     server.database_path = database
+    server.gateway_url = gateway_url
     return server
 
 
@@ -184,8 +202,12 @@ def main():
     parser = argparse.ArgumentParser(description='Loopback oral-history telephone guide')
     parser.add_argument('--database', required=True)
     parser.add_argument('--port', type=int, default=8080)
+    parser.add_argument('--gateway-url', default=None,
+                        help='base URL of the telephony gateway (default: '
+                             'GATEWAY_URL env or http://127.0.0.1:8081)')
     arguments = parser.parse_args()
-    with make_server(arguments.database, arguments.port) as server:
+    with make_server(arguments.database, arguments.port, GuideHandler,
+                     arguments.gateway_url) as server:
         print(f'Guide listening on http://127.0.0.1:{server.server_port}', flush=True)
         try:
             server.serve_forever()

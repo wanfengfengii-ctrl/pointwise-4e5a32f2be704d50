@@ -23,13 +23,17 @@ def _after_airing(db, call, receipt):
     return call, window, routes
 
 
-def submit_keys(db, call_id: str, request_id: str, tick: int, digits: str) -> dict:
+def submit_keys(db, call_id: str, request_id: str, tick: int, digits: str,
+               gateway_url: str | None = None) -> tuple[int, dict]:
     arguments = {'tick': tick, 'digits': digits}
     prior = find_request_result(db, 'keys', call_id, request_id, arguments)
     if prior is not None:
-        return prior
+        return 200, prior
     validate_digits(digits)
     call = load_call(db, call_id)
+    if call.mode == 'gateway':
+        from calls.gateway_batches import submit_gateway_keys
+        return submit_gateway_keys(db, gateway_url or '', call, request_id, tick, digits)
     if call.closed:
         raise RequestConflict('call is closed')
     window = load_window(db, call_id)
@@ -71,4 +75,4 @@ def submit_keys(db, call_id: str, request_id: str, tick: int, digits: str) -> di
         window = save_prefix(db, window, prefix)
     result = {**call_state(call, window), 'airings': [asdict(receipt) for receipt in airings]}
     store_request_result(db, 'keys', call_id, request_id, arguments, result)
-    return result
+    return 200, result

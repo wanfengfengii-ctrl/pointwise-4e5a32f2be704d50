@@ -15,8 +15,11 @@ def main():
     parser.add_argument("--database", required=True)
     parser.add_argument("--host", choices=("127.0.0.1",), default="127.0.0.1")
     parser.add_argument("--port", type=int, required=True)
+    parser.add_argument("--gateway-url", default=None,
+                        help="base URL of the telephony gateway")
     args = parser.parse_args()
-    with make_server(args.database, args.port, RuntimeHandler) as server:
+    with make_server(args.database, args.port, RuntimeHandler,
+                     args.gateway_url) as server:
         print(f"Guide listening on http://{args.host}:{server.server_port}", flush=True)
         try:
             server.serve_forever()

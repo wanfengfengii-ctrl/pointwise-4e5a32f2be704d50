@@ -3,6 +3,7 @@ import sqlite3
 
 from airing.recap import create_recap_schema
 from airing.receipts import create_receipt_schema
+from calls.gateway_batches import create_gateway_batch_schema
 from calls.menu import create_call_schema
 from edition.drafts import create_draft_schema
 from edition.releases import create_edition_schema
@@ -32,6 +33,7 @@ def initialize_database(path) -> None:
         create_receipt_schema(db)
         create_window_schema(db)
         create_recap_schema(db)
+        create_gateway_batch_schema(db)
 
 
 @contextmanager

@@ -22,6 +22,7 @@ class AiringReceipt:
     revision_id: str | None
     recording_title: str | None
     recording_ticks: int | None
+    gateway_action_id: str | None = None
 
 
 def create_receipt_schema(db: sqlite3.Connection) -> None:
@@ -40,6 +41,7 @@ def create_receipt_schema(db: sqlite3.Connection) -> None:
             revision_id TEXT REFERENCES recording_revisions(revision_id),
             recording_title TEXT,
             recording_ticks INTEGER,
+            gateway_action_id TEXT,
             UNIQUE (call_id, sequence),
             CHECK ((kind = 'recording' AND revision_id IS NOT NULL AND key IS NOT NULL
                     AND recording_title IS NOT NULL AND recording_ticks > 0
@@ -48,6 +50,9 @@ def create_receipt_schema(db: sqlite3.Connection) -> None:
                     AND recording_title IS NULL AND recording_ticks IS NULL))
         )
     ''')
+    columns = {row['name'] for row in db.execute('PRAGMA table_info(airing_receipts)')}
+    if 'gateway_action_id' not in columns:
+        db.execute('ALTER TABLE airing_receipts ADD COLUMN gateway_action_id TEXT')
     db.execute('''
         CREATE TABLE IF NOT EXISTS request_results (
             operation TEXT NOT NULL,
@@ -64,7 +69,8 @@ def append_receipt(db: sqlite3.Connection, *, call_id: str, tick: int, edition_i
                    kind: str, source_menu: str, announced_menu: str, prompt: str,
                    key: str | None = None, revision_id: str | None = None,
                    recording_title: str | None = None,
-                   recording_ticks: int | None = None) -> AiringReceipt:
+                   recording_ticks: int | None = None,
+                   gateway_action_id: str | None = None) -> AiringReceipt:
     row = db.execute('''
         SELECT COALESCE(MAX(sequence), 0) + 1 AS next_sequence
         FROM airing_receipts WHERE call_id = ?
@@ -72,10 +78,11 @@ def append_receipt(db: sqlite3.Connection, *, call_id: str, tick: int, edition_i
     sequence = row['next_sequence']
     inserted = db.execute('''
         INSERT INTO airing_receipts (call_id, sequence, tick, edition_id, kind, source_menu,
-            announced_menu, prompt, key, revision_id, recording_title, recording_ticks)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            announced_menu, prompt, key, revision_id, recording_title, recording_ticks,
+            gateway_action_id)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ''', (call_id, sequence, tick, edition_id, kind, source_menu, announced_menu, prompt,
-          key, revision_id, recording_title, recording_ticks))
+          key, revision_id, recording_title, recording_ticks, gateway_action_id))
     return load_receipt(db, inserted.lastrowid)
 
 
